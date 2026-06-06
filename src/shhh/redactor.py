@@ -8,8 +8,9 @@ from __future__ import annotations
 
 from . import patterns as P
 from .patterns import (
-    ENV_RE, GENERIC_RE, KW_CUE_RE, MARKERS, PATTERNS, PLACEHOLDER_TAG, SAMPLE_JWTS,
-    entropy, env_key_ok, fingerprint, generic_ok, is_local_db, non_secret_val,
+    ENV_RE, GENERIC_RE, KW_CUE_RE, MARKERS, PARANOID_PATTERNS, PATTERNS,
+    PLACEHOLDER_TAG, SAMPLE_JWTS, entropy, env_key_ok, fingerprint, generic_ok,
+    is_local_db, non_secret_val,
 )
 
 
@@ -28,13 +29,13 @@ def _hit(cat, secret, fstats, smap, salt, meta):
     return fp
 
 
-def _repl(m, cat, fstats, smap, salt, meta):
+def _repl(m, cat, fstats, smap, salt, meta, paranoid=False):
     val = m.group(0)
     if cat == "jwt" and val in SAMPLE_JWTS:
         return val
     if cat == "db-url":
         pw = m.group("pw")
-        if PLACEHOLDER_TAG in pw or is_local_db(m.group("user"), pw, m.group("host")):
+        if PLACEHOLDER_TAG in pw or is_local_db(m.group("user"), pw, m.group("host"), paranoid):
             return val
         fp = _hit("db-password", pw, fstats, smap, salt, meta)
         return val.replace(":" + pw + "@", ":" + _ph("db-password", fp) + "@", 1)
@@ -48,9 +49,9 @@ def _repl(m, cat, fstats, smap, salt, meta):
     return _ph(cat, fp)
 
 
-def _env_repl(m, fstats, smap, salt, meta):
+def _env_repl(m, fstats, smap, salt, meta, paranoid=False):
     g, val = m.group(0), m.group("val")
-    if PLACEHOLDER_TAG in val or non_secret_val(val) or not env_key_ok(m.group("key")):
+    if PLACEHOLDER_TAG in val or non_secret_val(val) or not env_key_ok(m.group("key"), paranoid):
         return g
     fp = _hit("env-secret", val, fstats, smap, salt, meta)
     vs, ve = m.start("val") - m.start(0), m.end("val") - m.start(0)
@@ -66,16 +67,23 @@ def _generic_repl(m, s, fstats, smap, salt, meta):
     return m.group(0).replace(tok, _ph("maybe-secret", fp), 1)
 
 
-def redact_string(s, fstats, smap, salt, meta=None, generic=True):
+def redact_string(s, fstats, smap, salt, meta=None, generic=True, paranoid=False):
     """Redact every secret in `s`. Returns the redacted string (== s if clean)."""
     if not s or len(s) < 6:
         return s
     if any(mk in s for mk in MARKERS):
         for cat, rx in PATTERNS:
-            s = rx.sub(lambda m, c=cat: _repl(m, c, fstats, smap, salt, meta), s)
-    if generic and len(s) <= 2000:
+            s = rx.sub(lambda m, c=cat: _repl(m, c, fstats, smap, salt, meta, paranoid), s)
+    if paranoid:
+        for cat, rx in PARANOID_PATTERNS:
+            s = rx.sub(lambda m, c=cat: _repl(m, c, fstats, smap, salt, meta, paranoid), s)
+    if generic:
+        # ENV_RE is anchored to key=value, so it stays cheap even on long blocks;
+        # a secret pasted inside a >2000-char message must not escape it.
         if "=" in s or ":" in s:
-            s = ENV_RE.sub(lambda m: _env_repl(m, fstats, smap, salt, meta), s)
-        cur = s
-        s = GENERIC_RE.sub(lambda m: _generic_repl(m, cur, fstats, smap, salt, meta), cur)
+            s = ENV_RE.sub(lambda m: _env_repl(m, fstats, smap, salt, meta, paranoid), s)
+        # GENERIC_RE is backtracking-prone; cap it to bound worst-case cost.
+        if len(s) <= 2000:
+            cur = s
+            s = GENERIC_RE.sub(lambda m: _generic_repl(m, cur, fstats, smap, salt, meta), cur)
     return s

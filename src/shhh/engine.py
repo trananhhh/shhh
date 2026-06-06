@@ -38,7 +38,8 @@ def _walk(obj, fn):
     return obj
 
 
-def process_file(store, path, apply, gstats, smap, salt, skip_recent_min=0, generic=True):
+def process_file(store, path, apply, gstats, smap, salt, skip_recent_min=0,
+                 generic=True, paranoid=False):
     """Scan (apply=False) or redact-in-place (apply=True) one file. Returns changed?"""
     if apply and skip_recent_min and (time.time() - path.stat().st_mtime) < skip_recent_min * 60:
         gstats["_skipped_recent"] += 1
@@ -54,7 +55,7 @@ def process_file(store, path, apply, gstats, smap, salt, skip_recent_min=0, gene
 
     def fn(s):
         nonlocal changed
-        r = redact_string(s, fstats, smap, salt, meta, generic)
+        r = redact_string(s, fstats, smap, salt, meta, generic, paranoid)
         if r != s:
             changed = True
         return r
@@ -89,11 +90,11 @@ def process_file(store, path, apply, gstats, smap, salt, skip_recent_min=0, gene
     return changed
 
 
-def scan(store_ids, generic=True):
+def scan(store_ids, generic=True, paranoid=False):
     salt = pysecrets.token_hex(8)
     gstats, smap = new_stats(), {}
     for store, path in stores.iter_files(store_ids):
-        process_file(store, path, False, gstats, smap, salt, 0, generic)
+        process_file(store, path, False, gstats, smap, salt, 0, generic, paranoid)
     return {"stats": gstats, "smap": smap, "salt": salt, "stores": store_ids}
 
 
@@ -110,7 +111,8 @@ def _backup(file_paths, outdir, ts):
     return bk
 
 
-def redact(store_ids, generic=True, skip_recent_min=5, outdir=None, passphrase=None):
+def redact(store_ids, generic=True, skip_recent_min=5, outdir=None, passphrase=None,
+           paranoid=False):
     outdir = Path(outdir or default_outdir())
     outdir.mkdir(mode=0o700, parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -120,7 +122,7 @@ def redact(store_ids, generic=True, skip_recent_min=5, outdir=None, passphrase=N
     scout, sm0 = new_stats(), {}
     targets = []
     for store, path in stores.iter_files(store_ids):
-        if process_file(store, path, False, scout, sm0, salt, 0, generic):
+        if process_file(store, path, False, scout, sm0, salt, 0, generic, paranoid):
             targets.append(str(path))
     if not targets:
         return {"empty": True, "stats": scout, "smap": {}, "stores": store_ids}
@@ -130,7 +132,7 @@ def redact(store_ids, generic=True, skip_recent_min=5, outdir=None, passphrase=N
     # Pass 2: redact in place.
     gstats, smap = new_stats(), {}
     for store, path in stores.iter_files(store_ids):
-        process_file(store, path, True, gstats, smap, salt, skip_recent_min, generic)
+        process_file(store, path, True, gstats, smap, salt, skip_recent_min, generic, paranoid)
 
     enc, passfile = crypto.encrypt_map(smap, salt, ts, outdir, passphrase)
     return {

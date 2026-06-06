@@ -29,6 +29,11 @@ STORE_ROOTS = {
                  HOME / ".local" / "share" / "opencode" / "storage"],
     "gemini": [HOME / ".gemini"],
 }
+# Individual conversation-bearing files outside the main roots. Kept explicit so
+# we never sweep a store root that also holds the agent's own credential/config.
+STORE_FILES = {
+    "claude": [HOME / ".claude" / "history.jsonl"],  # typed-prompt history
+}
 STORE_LABELS = {
     "claude": "Claude Code",
     "codex": "Codex CLI",
@@ -44,6 +49,12 @@ EXCLUDE_DIRS = {
 EXCLUDE_NAMES = {
     "auth.json", "config.toml", "config.json", "installation_id", "version.json",
     "models_cache.json", "chrome-native-hosts.json", "chrome-native-hosts-v2.json",
+    # Agent-owned credential/config/state — redacting these breaks the tool.
+    ".credentials.json", "settings.json", "settings.local.json",
+    "mcp-proxy-config.json", "mcp-needs-auth-cache.json", "daemon-auth-status.json",
+    "daemon.status.json", "metadata.json", "stats-cache.json",
+    "gh-pr-status-cache.json", ".last-update-result.json", ".ck.json",
+    ".superclaude-metadata.json",
 }
 INCLUDE_EXT = {".jsonl", ".json"}
 
@@ -80,3 +91,6 @@ def iter_files(stores):
                 if any(part in EXCLUDE_DIRS for part in p.parts):
                     continue
                 yield sid, p
+        for f in STORE_FILES.get(sid, []):
+            if f.exists() and f.is_file() and f.name not in EXCLUDE_NAMES:
+                yield sid, f

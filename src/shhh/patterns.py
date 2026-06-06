@@ -20,7 +20,8 @@ PLACEHOLDER_TAG = "«REDACTED:"
 
 # Cheap substrings that gate the expensive prefix-regex pass.
 MARKERS = ("sk-", "sk_", "rk_", "eyJ", "AKIA", "AIza", "xox", "gh", "://", "earer",
-           "PRIVATE KEY")
+           "PRIVATE KEY", "whsec_", "re_", "SG.", "glpat-", "dop_", "npm_", "hf_",
+           ":AA", "github_pat", "npg_")
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1", "db", "postgres", "mysql", "mongo"}
 SAMPLE_JWTS = {
@@ -38,17 +39,36 @@ PATTERNS = [
         r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----")),
     ("anthropic-key", re.compile(_LB + r"sk-ant-[A-Za-z0-9_-]{20,}")),
     ("openai-proj-key", re.compile(_LB + r"sk-proj-[A-Za-z0-9_-]{20,}")),
+    # OpenRouter keys carry hyphens (sk-or-v1-…) that break the sk-[alnum]{32,}
+    # rule, so they slipped through. Specific rule, placed before openai-key.
+    ("openrouter-key", re.compile(_LB + r"sk-or-v1-[A-Za-z0-9]{20,}")),
     ("stripe-key", re.compile(_LB + r"(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{20,}")),
+    ("stripe-webhook", re.compile(_LB + r"whsec_[A-Za-z0-9]{20,}")),
     ("openai-key", re.compile(_LB + r"sk-[A-Za-z0-9]{32,}")),
     ("aws-akid", re.compile(_LB + r"AKIA[0-9A-Z]{16}")),
+    ("github-pat", re.compile(_LB + r"github_pat_[A-Za-z0-9_]{20,}")),
     ("github-token", re.compile(_LB + r"gh[posru]_[A-Za-z0-9]{30,}")),
+    ("gitlab-pat", re.compile(_LB + r"glpat-[A-Za-z0-9_-]{20,}")),
     ("google-api-key", re.compile(_LB + r"AIza[0-9A-Za-z_-]{35}")),
     ("slack-token", re.compile(_LB + r"xox[baprs]-[A-Za-z0-9-]{10,}")),
+    ("sendgrid-key", re.compile(_LB + r"SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}")),
+    ("digitalocean-token", re.compile(_LB + r"dop_v1_[a-f0-9]{64}")),
+    ("npm-token", re.compile(_LB + r"npm_[A-Za-z0-9]{36}")),
+    ("huggingface-token", re.compile(_LB + r"hf_[A-Za-z0-9]{30,}")),
+    ("resend-key", re.compile(_LB + r"re_[A-Za-z0-9]{20,}")),
+    ("neon-db-key", re.compile(_LB + r"npg_[A-Za-z0-9]{12,}")),
+    ("telegram-bot-token", re.compile(_LB + r"\d{8,10}:AA[A-Za-z0-9_-]{32,}")),
     ("jwt", re.compile(_LB + r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}")),
     ("db-url", re.compile(
-        r"(?P<scheme>postgres(?:ql)?|mysql|mongodb(?:\+srv)?)://"
+        r"(?P<scheme>postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis(?:s)?|amqps?)://"
         r"(?P<user>[^:/@\s]+):(?P<pw>[^@/\s]+)@(?P<host>[^/:\s]+)")),
     ("bearer", re.compile(r"(?i)bearer\s+(?P<tok>[A-Za-z0-9._-]{24,})")),
+]
+
+# Applied ONLY in paranoid mode: a catch-all for any sk- secret whose specific
+# rule we don't have yet (sk-svcacct-, future vendors). Over-redacts on purpose.
+PARANOID_PATTERNS = [
+    ("api-key-generic", re.compile(_LB + r"sk-[A-Za-z0-9][A-Za-z0-9_-]{18,}")),
 ]
 
 # --- Catch-all layer ---------------------------------------------------------
@@ -102,9 +122,13 @@ def fingerprint(secret: str, salt: str) -> str:
     return hashlib.sha256((salt + secret).encode("utf-8", "replace")).hexdigest()[:8]
 
 
-def is_local_db(user: str, pw: str, host: str) -> bool:
+def is_local_db(user: str, pw: str, host: str, paranoid: bool = False) -> bool:
     h = host.lower()
-    if h in LOCAL_HOSTS or h.endswith(".local") or h.endswith(".internal"):
+    if h in LOCAL_HOSTS:
+        return True
+    # In paranoid mode, internal hostnames with real creds are still creds —
+    # don't grant them a free pass on the .local/.internal suffix.
+    if not paranoid and (h.endswith(".local") or h.endswith(".internal")):
         return True
     return user == pw == "test"
 
@@ -158,10 +182,14 @@ def split_ident(k: str) -> list:
     return [w.lower() for w in parts if w]
 
 
-def env_key_ok(key: str) -> bool:
+def env_key_ok(key: str, paranoid: bool = False) -> bool:
     parts = split_ident(key)
     if any(p in NON_SECRET_QUALIFIERS for p in parts):
         return False
     if any(p in STRONG_WORDS for p in parts):
         return True
-    return "key" in parts and any(p in KEY_QUALIFIERS for p in parts)
+    if "key" in parts and any(p in KEY_QUALIFIERS for p in parts):
+        return True
+    # Paranoid: a bare "*_key"/"*Key" assignment (no public/pub qualifier) is
+    # treated as a secret even without an api/secret/private qualifier.
+    return paranoid and "key" in parts

@@ -92,9 +92,12 @@ def test_backup_and_restore(tmp_path, monkeypatch):
 
 def test_no_generic_skips_catch_all(tmp_path):
     f = tmp_path / "s.jsonl"
-    f.write_text(json.dumps({"c": "RESEND_API_KEY=re_FAKEexample0000FAKEexample00"}) + "\n",
+    # A prefix-less env secret: caught ONLY by the catch-all layer, not by any
+    # high-confidence vendor pattern. (A value like re_… would now hit the
+    # resend-key vendor rule and be redacted regardless of `generic`.)
+    f.write_text(json.dumps({"c": "MY_API_KEY=Pl4inSecretValueNoPrefix01"}) + "\n",
                  encoding="utf-8")
     g, sm = engine.new_stats(), {}
     engine.process_file("claude", f, True, g, sm, "s", 0, generic=False)
     # env-secret is part of the catch-all layer -> untouched when generic=False
-    assert "re_FAKEexample0000FAKEexample00" in f.read_text(encoding="utf-8")
+    assert "Pl4inSecretValueNoPrefix01" in f.read_text(encoding="utf-8")

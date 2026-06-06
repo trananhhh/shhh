@@ -102,3 +102,74 @@ def test_subtask_slug_not_an_openai_key():
     # "sk-" embedded mid-word must not be flagged as an OpenAI key.
     out, cats = red("subtask-0123456789abcdef0123456789abcdef0123")
     assert "openai-key" not in cats
+
+
+# ---- blind-spot vendor prefixes (found by independent loose sweep) ----------
+# These leaked through the original tuned set: hyphenated `sk-or-v1-`, bare
+# `whsec_`/`re_`, and other fixed-prefix cloud keys. All synthetic below.
+@pytest.mark.parametrize("secret, category", [
+    ("sk-or-v1-" + "0" * 48, "openrouter-key"),     # hyphens broke sk-[A-Za-z0-9]{32,}
+    ("whsec_" + "0" * 40, "stripe-webhook"),         # no standalone whsec_ before
+    ("re_" + "0" * 30, "resend-key"),                # bare re_ in prose was missed
+    ("SG." + "A" * 22 + "." + "B" * 22, "sendgrid-key"),
+    ("glpat-" + "A" * 20, "gitlab-pat"),
+    ("github_pat_" + "A" * 22, "github-pat"),
+    ("dop_v1_" + "a" * 64, "digitalocean-token"),
+    ("npm_" + "A" * 36, "npm-token"),
+    ("hf_" + "A" * 30, "huggingface-token"),
+    ("123456789:AA" + "B" * 33, "telegram-bot-token"),
+    ("npg_" + "A" * 20, "neon-db-key"),              # Neon Postgres password
+])
+def test_blindspot_vendor_prefixes_match(secret, category):
+    out, cats = red('token is "%s" here' % secret)
+    assert category in cats, "missed %s" % category
+    assert secret not in out
+
+
+def test_redis_and_amqp_db_urls_redacted():
+    remote = "redis://default:Sup3rR3disPwAbc123@redis-12345.cloud.redislabs.com:6379"
+    out, cats = red(remote)
+    assert "db-password" in cats and "Sup3rR3disPwAbc123" not in out
+
+    amqp = "amqps://svc:Br0kerSecretAbc123@mq.example.com:5671/vhost"
+    out2, cats2 = red(amqp)
+    assert "db-password" in cats2 and "Br0kerSecretAbc123" not in out2
+
+    local = "redis://default:devpass@localhost:6379"
+    out3, cats3 = red(local)
+    assert cats3 == set() and out3 == local  # localhost still skipped
+
+
+# ---- paranoid mode: over-redact safely --------------------------------------
+def red_paranoid(s):
+    fstats, smap = {}, {}
+    out = redact_string(s, fstats, smap, "salt", None, True, True)
+    return out, {e["category"] for e in smap.values()}
+
+
+def test_paranoid_catches_hyphenated_sk_keys():
+    # An unknown future sk- variant (sk-svcacct-, sk-foo-) is kept in normal mode
+    # unless it hits a specific rule, but paranoid mode redacts any sk- token.
+    s = "key sk-svcacct-" + "A" * 30 + " end"
+    _, normal = red(s)
+    _, par = red_paranoid(s)
+    assert "api-key-generic" in par
+    assert ("A" * 30) not in red_paranoid(s)[0]
+
+
+def test_env_secret_inside_long_string_still_redacted():
+    # A secret pasted inside a >2000-char message/command block must still be
+    # caught by the env catch-all (the old 2000-char cap let it escape).
+    filler = "lorem ipsum dolor sit amet " * 100   # ~2700 chars
+    s = filler + "DATABASE_PASSWORD=Sup3rSecretValueInLongBlock123 trailing"
+    out, cats = red(s)
+    assert "Sup3rSecretValueInLongBlock123" not in out
+    assert "env-secret" in cats
+
+
+def test_paranoid_redacts_internal_db_host():
+    s = "postgres://u:Pw123456789abcd@ci-runner.internal:5432/db"
+    _, normal = red(s)
+    out_p, par = red_paranoid(s)
+    assert normal == set()                      # .internal kept in normal mode
+    assert "db-password" in par and "Pw123456789abcd" not in out_p

@@ -37,9 +37,9 @@ OPENAI_API_KEY=sk-…       →   OPENAI_API_KEY=«REDACTED:env-secret:a1b2c3d4�
 
 | Category | Examples |
 |---|---|
-| **Vendor keys** | OpenAI (`sk-`, `sk-proj-`), Anthropic (`sk-ant-`), Stripe, AWS (`AKIA…`), GitHub (`ghp_…`), Google (`AIza…`), Slack (`xox…`) |
+| **Vendor keys** | OpenAI (`sk-`, `sk-proj-`), Anthropic (`sk-ant-`), OpenRouter (`sk-or-v1-`), Stripe (`sk_live_`, `whsec_`), AWS (`AKIA…`), GitHub (`ghp_…`, `github_pat_`), GitLab (`glpat-`), Google (`AIza…`), Slack (`xox…`), Resend (`re_`), Neon (`npg_`), SendGrid (`SG.`), DigitalOcean (`dop_v1_`), npm (`npm_`), HuggingFace (`hf_`), Telegram bot tokens |
 | **Tokens** | JWTs, `Bearer …` headers |
-| **Database creds** | `postgres://`, `mysql://`, `mongodb+srv://` passwords (remote only — `localhost`/`test` skipped) |
+| **Database creds** | `postgres://`, `mysql://`, `mongodb+srv://`, `redis://`, `amqp://` passwords (remote only — `localhost`/`test` skipped) |
 | **Private keys** | PEM `-----BEGIN … PRIVATE KEY-----` blocks |
 | **Env assignments** | `*_API_KEY=`, `*_SECRET=`, `*_TOKEN=`, `*_PASSWORD=`, … — catches vendor keys with no fixed prefix (`re_…`, `whsec_…`, `glpat-…`) |
 | **Labelled secrets** | high-entropy tokens cued by a nearby `secret:` / `token=` / `` `…` `` |
@@ -90,6 +90,7 @@ shhh scan                       # read-only: detect + report, change nothing
 shhh redact                     # back up, then redact in place (asks first)
 shhh redact --yes               # no prompt (CI / automation)
 shhh redact --no-generic        # high-confidence vendor patterns only
+shhh redact --paranoid          # over-redact: any sk- key, internal-host DBs, bare *_key envs
 shhh redact --stores claude,codex
 shhh restore --backup ~/.shhh/backup-YYYYMMDD-HHMMSS.tar.gz
 ```
@@ -129,7 +130,7 @@ shhh restore --backup ~/.shhh/backup-20260606-093721.tar.gz
 
 | Store | Path |
 |---|---|
-| Claude Code | `~/.claude/projects` |
+| Claude Code | `~/.claude/projects` + `~/.claude/history.jsonl` |
 | Codex CLI | `~/.codex/sessions` |
 | opencode | `$XDG_DATA_HOME/opencode/storage` (`~/.local/share/opencode/storage`) |
 | Gemini CLI | `~/.gemini` |

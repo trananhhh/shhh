@@ -39,7 +39,8 @@ def _pick_stores(arg):
 def cmd_scan(args):
     stores = _pick_stores(args.stores)
     c.info("Scanning %s ..." % ", ".join(STORE_LABELS[s] for s in stores))
-    result = engine.scan(stores, generic=not args.no_generic)
+    result = engine.scan(stores, generic=not args.no_generic,
+                         paranoid=getattr(args, "paranoid", False))
     _render(result, "scan", args.out or engine.default_outdir())
     return 0
 
@@ -47,7 +48,8 @@ def cmd_scan(args):
 def cmd_redact(args):
     stores = _pick_stores(args.stores)
     if not args.yes:
-        pre = engine.scan(stores, generic=not args.no_generic)
+        pre = engine.scan(stores, generic=not args.no_generic,
+                          paranoid=getattr(args, "paranoid", False))
         occ, uniq = report.totals(pre["stats"], pre["smap"])
         if not uniq:
             c.warn("No secrets detected. Nothing to redact.")
@@ -64,7 +66,8 @@ def _do_redact(stores, args):
     c.info("Backing up and redacting ...")
     result = engine.redact(stores, generic=not args.no_generic,
                            skip_recent_min=args.skip_recent_minutes,
-                           outdir=args.out or engine.default_outdir())
+                           outdir=args.out or engine.default_outdir(),
+                           paranoid=getattr(args, "paranoid", False))
     if result.get("empty"):
         c.warn("No secrets detected. Nothing to redact.")
         return 0
@@ -107,8 +110,10 @@ def wizard(args):
     chosen = c.ask_multi("\nWhich stores to scan?", options)
     generic = c.confirm("Enable the catch-all layer (env vars + labelled secrets)?",
                         default=True)
+    paranoid = c.confirm("Paranoid mode? (over-redact: any sk- key, internal-host DBs, "
+                         "bare *_key envs — safest, more false positives)", default=False)
     c.info("\nScanning %s ..." % ", ".join(STORE_LABELS[s] for s in chosen))
-    result = engine.scan(chosen, generic=generic)
+    result = engine.scan(chosen, generic=generic, paranoid=paranoid)
     occ, uniq = report.totals(result["stats"], result["smap"])
     if not uniq:
         c.good("\nClean! No secrets detected.")
@@ -120,7 +125,7 @@ def wizard(args):
         c.warn("Stopped at scan. No files changed. Run `shhh redact` when ready.")
         return 0
     ns = argparse.Namespace(stores=",".join(chosen), no_generic=not generic,
-                            skip_recent_minutes=5, out=None, yes=True)
+                            skip_recent_minutes=5, out=None, yes=True, paranoid=paranoid)
     return _do_redact(chosen, ns)
 
 
@@ -134,6 +139,8 @@ def build_parser():
         sp.add_argument("--stores", help="comma list: %s (default: all)" % ",".join(ALL_STORES))
         sp.add_argument("--no-generic", action="store_true",
                         help="high-confidence vendor patterns only (skip catch-all)")
+        sp.add_argument("--paranoid", action="store_true",
+                        help="over-redact: any sk- key, internal-host DBs, bare *_key envs")
         sp.add_argument("--out", type=Path, help="output dir (default: ~/.shhh)")
 
     s = sub.add_parser("scan", help="read-only: detect and report, change nothing")
