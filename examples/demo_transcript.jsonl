@@ -1,0 +1,5 @@
+{"role":"user","content":"deploy with ANTHROPIC_API_KEY=sk-ant-FAKEEXAMPLE0000FAKEEXAMPLE0000FAKEEXAM and it should work"}
+{"role":"assistant","content":"got it. your db is postgres://app:FAKEexamplepass00@db.prod.example.com:5432/main — i'll connect"}
+{"role":"user","content":"also the stripe key sk_test_FAKEEXAMPLE0000FAKEEXAMPLE00 and AWS AKIAIOSFODNN7EXAMPLE"}
+{"role":"user","content":"webhook secret: re_FAKEEXAMPLE0000FAKEEXAMPLE00 and a token Bearer FAKEEXAMPLEtoken0000000000000000"}
+{"role":"assistant","content":"this request id req_01ABCdef and uuid 550e8400-e29b-41d4-a716-446655440000 are fine to keep"}

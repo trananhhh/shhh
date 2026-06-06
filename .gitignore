@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# shhh runtime artifacts (NEVER commit — may contain or decrypt secrets)
+.shhh/
+*.tar.gz
+secrets-map-*.json
+secrets-map-*.json.enc
+.map-pass-*.txt
+report-*.txt
+report-*.json
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
